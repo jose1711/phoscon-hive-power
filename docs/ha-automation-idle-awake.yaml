@@ -1,0 +1,58 @@
+# Home Assistant: notify when the Hive is switched off but still awake.
+#
+# An "off" lamp that is still reachable keeps its radio on and draws ~11 mA
+# (see README). In deep sleep (36 uA) the radio is off, so the entity goes
+# `unavailable`. So: "off" + reachable for a while = forgotten, should be
+# put to sleep by hand (long press).
+#
+# Paste into Settings > Automations > Create > "Edit in YAML".
+# Adjust: the two light entity IDs and the notify action (your phone).
+# Not tested on a live instance.
+#
+# Design notes:
+# - Zigbee is the main path. The BLE entity is a fallback and only counts when
+#   the Zigbee entity is unavailable (otherwise you would get two notices).
+#   An off lamp is not always reachable over Zigbee, hence the fallback.
+# - `to: "off"` only (no `from:`), so a change that passes through
+#   `unavailable` is not missed.
+# - The `for:` countdown is cancelled when the entity goes `unavailable`
+#   (the lamp fell asleep), which is what we want. It is also lost on an HA
+#   restart, so a restart can swallow one notification.
+# - `unavailable` can also mean a flat battery, no range, or the phone app
+#   holding the BLE slot. This automation says nothing about those cases.
+
+alias: Phoscon Hive - off but awake
+description: >
+  The Hive has been off for 15 minutes yet is still reachable, so it is not in
+  deep sleep and drains ~11 mA. Put it to sleep with a long press.
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    id: zigbee
+    entity_id: light.phoscon_hive   # Zigbee (ZHA), your entity ID
+    to: "off"
+    for:
+      minutes: 15
+  - trigger: state
+    id: ble
+    entity_id: light.hive_ble               # BLE (phoscon-hive-ble), your entity ID
+    to: "off"
+    for:
+      minutes: 15
+conditions:
+  # Zigbee trigger always counts; BLE trigger only when Zigbee is unreachable.
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: zigbee
+      - condition: state
+        entity_id: light.phoscon_hive
+        state: unavailable
+actions:
+  - action: notify.mobile_app_YOUR_PHONE   # change to your device
+    data:
+      title: Phoscon Hive
+      message: >
+        {{ trigger.to_state.name }} is off but still awake (~11 mA).
+        Long-press the knob to put it into deep sleep.
